@@ -278,15 +278,33 @@ from the moment the row exists and each writer turns its payload round:
   Matched on abbreviation, the one name the feed and this database share.
 - `parseHoopsBox(body, storedHomeEspnId)` — the game page's two boxes.
 
-**What this does not do.** It repairs nothing already stored: the 12 bets
-(CBB-23b), and the snapshots and predictions written under the earlier
-designation on those games (CBB-23c), are open in STATUS. The edge function is
-fixed in source and not redeployed (CBB-23a). A true venue change between two
-non-neutral sites would now keep its first designation; the bet stays right
-and the "@" would be wrong.
+**Same day, on the owner's go-ahead:** the 12 bets were repaired in
+production (CBB-23b) and `cbb-scoreboard` redeployed as version 2 (CBB-23a).
+Before and after for the seven that changed result:
 
-**Not verified:** no run against the production database, and no live game has
-been through the new edge function. 2,426 tests pass.
+| Bet | Was | Now |
+| --- | --- | --- |
+| 836 Santa Clara +1.5 | win +0.91 | loss −1.00 |
+| 849 Duke +2.5 | loss −1.00 | win +0.91 |
+| 853 South Carolina +3.5 | loss −1.00 | win +0.91 |
+| 856 USC −2.5 | win +0.91 | loss −1.00 |
+| 858 Saint Mary's +7.5 | loss −1.00 | win +0.91 |
+| 866 Wake Forest +2.5 | win +0.91 | loss −1.00 |
+| 876 St. Thomas +1.5 | win +0.91 | loss −1.00 |
+
+All 12 regrade to their stored result from the stored score, and each `side`
+names the team in its description.
+
+**What this does not do.** The snapshots and predictions written under the
+earlier designation on those games (CBB-23c) are still stored as they were. A
+true venue change between two non-neutral sites would now keep its first
+designation; the bet stays right and the "@" would be wrong.
+
+**Not verified:** `cbb-sync-games` and `cbb-sync-feed` have not run from this
+branch against production — they run from the default branch until this
+merges, and until then the sync can still overwrite a game's teams. The new
+edge function has answered 200 on a live slate but has not yet met a
+re-designated game. 2,426 tests pass.
 
 ### Nov 19 — JARVIS-1: a door for the owner's home assistant
 

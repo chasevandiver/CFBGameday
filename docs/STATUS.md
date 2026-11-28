@@ -3206,20 +3206,33 @@ are open.
       importer (`transposeFeedRecord`) and the box-score route all turn the
       incoming payload round instead of the stored row. Full suite 2,426
       passing. **Not run against the production database.**
-- [ ] **CBB-23a — redeploy `cbb-scoreboard`.** The function's source is fixed
-      on the branch; the deployed copy is not, and until it is a final can
-      still be written the wrong way round between syncs. Owner go-ahead.
-- [ ] **CBB-23b — repair the 12 bets.** Each needs `side` exchanged and
-      `line_taken` negated to face the game as it is now stored; 7 need
-      `result` and `payout_units` corrected (ids 836, 849, 853, 856, 858, 866,
-      876). A write to graded production rows, so it waits for the owner.
+- [x] **CBB-23a — redeploy `cbb-scoreboard`.** Owner go-ahead 2026-11-28.
+      Deployed as version 2 the same afternoon, after confirming version 1 was
+      byte-for-byte the pre-fix source. Run locally first against a mocked
+      board holding one re-designated final and one ordinary live game: the
+      swapped game wrote 76–77 into the stored sides, the other was untouched.
+      In production it answered 200 on a slate of 29 live games (`updated
+      12/38`) and the cron's own calls kept returning 200. **Not observed:** a
+      real re-designated game going through it — none was live at the time.
+- [x] **CBB-23b — repair the 12 bets.** Owner go-ahead 2026-11-28. One
+      statement, as `postgres`, each row guarded on its old `side` and
+      `line_taken`: `side` exchanged and `line_taken` negated on all 12;
+      `result` and `payout_units` corrected on 836, 849, 853, 856, 858, 866,
+      876. The four that carried a closing line were set to face the stored
+      game too (788 −4.5 / +1.0, 834 −9.5 / −1.0, 836 −1.5 / 0, 856 +1.5 /
+      −1.0) — 856's from the cbbmodel file, which has USC −1.5 with Utah State
+      home. Checked afterwards by regrading all 12 in SQL from the stored
+      score: every result matches, and every `side` now names the team in the
+      bet's description. Descriptions were not edited, so "(PRIN @ STMN)"
+      still reads the way it did when the bet was written.
 - [ ] **CBB-23c — lines and predictions stored before a swap.** On the same
       games `line_snapshots` and `predictions` hold rows from both
       designations (401921707 reads +9.5, +8.5, then −9.5), so `closing_line`
-      and `clv` on those bets are unreliable — bet 834 shows a CLV of +18.
-      Both tables are append-only; nothing rewrites them. Recorded, not
-      started: needs a decision on whether CLV for the affected games is
-      recomputed or nulled.
+      and `clv` computed from them are unreliable — bet 834 showed a CLV of
+      +18. The four bets that had one were corrected by hand in CBB-23b; the
+      eight with no closing line still have none, and the model's own CLV on
+      those games is untouched. Both tables are append-only; nothing rewrites
+      them. Recorded, not started.
 - [x] **CBB-15 — a basketball model-record page.** Shipped as CBB-16
       (`/model/cbb`). The worry recorded here was wrong on one point:
       `/model/stats` lists CFB seasons only (`.eq("sport", "cfb")`), so it
