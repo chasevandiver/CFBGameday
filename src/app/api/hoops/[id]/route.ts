@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { espnCbb } from "../../../../lib/espn";
 import { parseHoopsBox, type HoopsBox } from "../../../../lib/espn-cbb";
+import { CBB_ID_OFFSET } from "../../../../lib/league";
 import { createClient } from "../../../../lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -55,10 +56,10 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const supabase = await createClient();
   const { data: game } = await supabase
     .from("games")
-    .select("id, status, sport")
+    .select("id, status, sport, home_team_id")
     .eq("id", gameId)
     .maybeSingle();
-  const row = game as { id: number; status: string; sport: string } | null;
+  const row = game as { id: number; status: string; sport: string; home_team_id: number | null } | null;
   if (!row || row.sport !== "cbb") {
     return NextResponse.json({ error: "not found" }, { status: 404 });
   }
@@ -69,7 +70,10 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
 
   let box: HoopsBox | null;
   try {
-    box = parseHoopsBox(await espnCbb.summary(gameId));
+    // The stored game's home, as ESPN numbers it — so the box comes back in
+    // the page's sides even when ESPN has swapped them (CBB-23).
+    const storedHome = row.home_team_id === null ? null : row.home_team_id - CBB_ID_OFFSET;
+    box = parseHoopsBox(await espnCbb.summary(gameId), storedHome);
   } catch {
     // Serve the last good one rather than blanking the section mid-game.
     return NextResponse.json(

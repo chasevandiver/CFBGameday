@@ -30,12 +30,15 @@
 import {
   CBB_FEED_PROVIDER,
   feedIsReadable,
+  feedIsTransposed,
   feedPrediction,
   feedSnapshot,
   nextSlateIsAhead,
   predictionChanged,
   snapshotChanged,
+  transposeFeedRecord,
   type FeedFile,
+  type FeedRecord,
 } from "../src/lib/cbb-feed";
 import {
   buildCbbModelStats,
@@ -151,17 +154,25 @@ async function importSlate(sink: Sink, db: Db, feed: FeedFile, early: boolean): 
       `model ${feed.model.version} · generated ${feed.generated_at}`,
   );
 
-  const allPreds = feed.records.flatMap((r) => {
+  // Home and away are the stored game's, not the feed's (CBB-23): a record
+  // naming the teams the other way round is turned before anything is read
+  // from it. A dry run has no stored games to face and takes the feed as is.
+  const { records, transposed } = db
+    ? await faceStoredGames(db, feed.records, seasonId)
+    : { records: feed.records, transposed: 0 };
+  if (transposed > 0) console.log(`  ${transposed} records re-designated against the stored game, turned`);
+
+  const allPreds = records.flatMap((r) => {
     const p = feedPrediction(r, { early });
     return p ? [{ ...p, season_id: seasonId }] : [];
   });
-  const allSnaps = feed.records.flatMap((r) => {
+  const allSnaps = records.flatMap((r) => {
     const s = feedSnapshot(r, now);
     return s ? [s] : [];
   });
   // A record the guard stripped of its spread — counted, so a feed that
   // starts contradicting itself wholesale shows up in job_runs.detail.
-  const distrusted = feed.records.filter(
+  const distrusted = records.filter(
     (r) => r.market?.spread_home != null && feedPrediction(r)?.vegas_spread === null,
   ).length;
 
@@ -243,7 +254,58 @@ async function importSlate(sink: Sink, db: Db, feed: FeedFile, early: boolean): 
     snapshots: newSnaps.length,
     unknown_games: preds.dropped.length,
     ...(distrusted ? { distrusted } : {}),
+    ...(transposed ? { transposed } : {}),
   };
+}
+
+/**
+ * The feed's records, each facing the way its stored game does.
+ *
+ * Two reads — the games' team ids, then those teams' abbreviations — because
+ * the abbreviation is the one name the feed and this database share. A game
+ * not stored yet has nothing to disagree with and passes through; it is
+ * dropped further down as unknown anyway.
+ */
+async function faceStoredGames(
+  db: NonNullable<Db>,
+  feedRecords: FeedRecord[],
+  seasonId: number,
+): Promise<{ records: FeedRecord[]; transposed: number }> {
+  const ids = [...new Set(feedRecords.map((r) => Number(r.game_id)).filter(Number.isSafeInteger))];
+  const sides = new Map<number, { home: number | null; away: number | null }>();
+  for (const batch of chunk(ids, 300)) {
+    const { data, error } = await db
+      .from("games")
+      .select("id, home_team_id, away_team_id")
+      .in("id", batch)
+      .eq("season_id", seasonId)
+      .eq("sport", "cbb");
+    if (error) throw new Error(`games sides read: ${error.message}`);
+    for (const g of (data ?? []) as Array<{ id: number; home_team_id: number | null; away_team_id: number | null }>)
+      sides.set(g.id, { home: g.home_team_id, away: g.away_team_id });
+  }
+  const teamIds = [
+    ...new Set([...sides.values()].flatMap((s) => [s.home, s.away]).filter((v): v is number => v !== null)),
+  ];
+  const abbr = new Map<number, string | null>();
+  for (const batch of chunk(teamIds, 300)) {
+    const { data, error } = await db.from("teams").select("id, abbreviation").in("id", batch);
+    if (error) throw new Error(`teams read: ${error.message}`);
+    for (const t of (data ?? []) as Array<{ id: number; abbreviation: string | null }>)
+      abbr.set(t.id, t.abbreviation);
+  }
+  let transposed = 0;
+  const records = feedRecords.map((r) => {
+    const s = sides.get(Number(r.game_id));
+    const stored = s && {
+      homeAbbr: s.home === null ? null : (abbr.get(s.home) ?? null),
+      awayAbbr: s.away === null ? null : (abbr.get(s.away) ?? null),
+    };
+    if (!feedIsTransposed(r, stored)) return r;
+    transposed++;
+    return transposeFeedRecord(r);
+  });
+  return { records, transposed };
 }
 
 /**

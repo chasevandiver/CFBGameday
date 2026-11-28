@@ -12,6 +12,7 @@ import {
   cbbVenueRow,
   dateRange,
   finalHoops,
+  keepStoredSides,
   shiftDate,
 } from "./cbb";
 import { watchdogVerdict } from "./jobs-core";
@@ -92,7 +93,7 @@ describe("cbbGameRow", () => {
     };
     const row = cbbGameRow(parseCbbEvent(ev), SEASON, 2026, "2026-11-11")!;
     expect(row.status).toBe("postponed");
-    expect("hoops" in row).toBe(false);
+    expect(row.hoops).toBeUndefined();
   });
 
   it("drops what is not this season's game", () => {
@@ -235,5 +236,50 @@ describe("watchdogVerdict — the basketball lane", () => {
       beatMin: 0.5,
     });
     expect(p.some((x) => /^live scores/.test(x))).toBe(true);
+  });
+});
+
+describe("keepStoredSides — ESPN re-designating home and away (CBB-23)", () => {
+  // Princeton v St. Thomas, 2026-11-28, neutral floor. Stored the night
+  // before as St. Thomas home; ESPN's final named Princeton home, 77–76.
+  const PRIN = 200_163;
+  const STMN = 202_900;
+  const final = {
+    id: 401920849,
+    home_team_id: PRIN,
+    away_team_id: STMN,
+    home_points: 77,
+    away_points: 76,
+    hoops: { h: [40, 37], a: [35, 41], run: null, wp: null },
+  };
+
+  it("keeps the stored teams and carries the score across with them", () => {
+    const row = keepStoredSides(final, { home_team_id: STMN, away_team_id: PRIN });
+    expect(row.home_team_id).toBe(STMN);
+    expect(row.away_team_id).toBe(PRIN);
+    expect(row.home_points).toBe(76);
+    expect(row.away_points).toBe(77);
+    expect(row.hoops).toEqual({ h: [35, 41], a: [40, 37], run: null, wp: null });
+    // The bet this was written for: Princeton +2.5, stored `away` at −2.5.
+    // Graded as jobs-core grades it, Princeton's one-point win covers.
+    const margin = row.home_points! - row.away_points!;
+    expect(-margin - -2.5).toBeGreaterThan(0);
+  });
+
+  it("passes a row through untouched when the sides agree or the game is new", () => {
+    expect(keepStoredSides(final, { home_team_id: PRIN, away_team_id: STMN })).toBe(final);
+    expect(keepStoredSides(final, undefined)).toBe(final);
+    expect(keepStoredSides(final, { home_team_id: null, away_team_id: null })).toBe(final);
+  });
+
+  it("does not treat a changed opponent as a swap", () => {
+    expect(keepStoredSides(final, { home_team_id: STMN, away_team_id: 200_999 })).toBe(final);
+  });
+
+  it("leaves a row with no line score without one", () => {
+    const scheduled = { ...final, hoops: undefined };
+    const row = keepStoredSides(scheduled, { home_team_id: STMN, away_team_id: PRIN });
+    expect(row.hoops).toBeUndefined();
+    expect(row.home_team_id).toBe(STMN);
   });
 });

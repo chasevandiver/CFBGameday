@@ -154,6 +154,61 @@ export function trustedMarket(rec: FeedRecord, mk: FeedMarket | null): FeedMarke
   return side === signSays ? mk : { ...mk, spread_home: null };
 }
 
+/**
+ * Whether the feed names this game's teams the other way round from the
+ * stored game (CBB-23).
+ *
+ * The feed takes home and away from ESPN at the moment it runs, and ESPN
+ * re-designates the two on neutral floors — the morning file and the early
+ * file have disagreed about the same game. This database keeps the
+ * designation a game was first stored with, because bets are written against
+ * it, so a record that disagrees has to be turned round before any of its
+ * home-perspective numbers are stored.
+ *
+ * Abbreviations are what the two sides share: both come from ESPN. True only
+ * for an exact swap; a record whose teams cannot be matched is left as
+ * stated, which is what the importer did before this existed.
+ */
+export function feedIsTransposed(
+  rec: Pick<FeedRecord, "home" | "away">,
+  stored: { homeAbbr: string | null; awayAbbr: string | null } | undefined,
+): boolean {
+  if (!stored) return false;
+  const k = (v: string | null | undefined) => (v ?? "").trim().toLowerCase();
+  const [fh, fa, sh, sa] = [k(rec.home.abbr), k(rec.away.abbr), k(stored.homeAbbr), k(stored.awayAbbr)];
+  if (!fh || !fa || !sh || !sa || sh === sa) return false;
+  return fh === sa && fa === sh;
+}
+
+/**
+ * A feed record restated with home and away exchanged: every
+ * home-perspective number negated or complemented, every pair swapped.
+ * `favorite` names a team, not a side, so it stays — and `trustedMarket`
+ * reads the same verdict from the turned record as from the original.
+ */
+export function transposeFeedRecord(rec: FeedRecord): FeedRecord {
+  // Through zero, so a pick'em never becomes −0.
+  const neg = (n: number | null) => (n === null ? null : n === 0 ? 0 : -n);
+  const mk = <M extends FeedMarket | null>(m: M): M => (m ? { ...m, spread_home: neg(m.spread_home) } : m);
+  const p = rec.model.home_win_prob;
+  return {
+    ...rec,
+    home: rec.away,
+    away: rec.home,
+    model: {
+      ...rec.model,
+      spread_home: neg(rec.model.spread_home),
+      home_score: rec.model.away_score,
+      away_score: rec.model.home_score,
+      home_win_prob: p === null ? null : Math.round((100 - p) * 1e6) / 1e6,
+    },
+    market: mk(rec.market),
+    closing: mk(rec.closing),
+    // Spread, not rebuilt: the wire carries fields this type does not name.
+    bet: { ...rec.bet, side: rec.bet.side === "home" ? "away" : rec.bet.side === "away" ? "home" : "none" },
+  };
+}
+
 export interface FeedPrediction {
   game_id: number;
   model_version: string;

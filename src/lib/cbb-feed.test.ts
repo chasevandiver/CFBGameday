@@ -4,12 +4,14 @@ import {
   CBB_FEED_PROVIDER,
   cbbModelVersion,
   feedIsReadable,
+  feedIsTransposed,
   feedPrediction,
   feedSnapshot,
   isCbbModelVersion,
   nextSlateIsAhead,
   predictionChanged,
   snapshotChanged,
+  transposeFeedRecord,
   trustedMarket,
   type FeedRecord,
 } from "./cbb-feed";
@@ -214,5 +216,60 @@ describe("the day-before preview (CBB-14)", () => {
     expect(nextSlateIsAhead({}, next)).toBe(false);
     expect(nextSlateIsAhead(published, { ...next, schema_version: "2.0" })).toBe(false);
     expect(nextSlateIsAhead(published, { ...next, kind: "season" })).toBe(false);
+  });
+});
+
+describe("a feed record facing the other way from the stored game (CBB-23)", () => {
+  const rec = fx.AWAY_FAV;
+  const stored = { homeAbbr: rec.away.abbr, awayAbbr: rec.home.abbr };
+
+  it("is detected by an exact swap of abbreviations, and nothing looser", () => {
+    expect(rec.home.abbr).toBeTruthy();
+    expect(feedIsTransposed(rec, stored)).toBe(true);
+    expect(feedIsTransposed(rec, { homeAbbr: rec.home.abbr, awayAbbr: rec.away.abbr })).toBe(false);
+    expect(feedIsTransposed(rec, { homeAbbr: rec.away.abbr, awayAbbr: "ZZZ" })).toBe(false);
+    expect(feedIsTransposed(rec, { homeAbbr: null, awayAbbr: rec.home.abbr })).toBe(false);
+    expect(feedIsTransposed(rec, undefined)).toBe(false);
+  });
+
+  it("stores the same opinion from the other side", () => {
+    const as = feedPrediction(rec)!;
+    const turned = feedPrediction(transposeFeedRecord(rec))!;
+    expect(turned.spread).toBe(-as.spread);
+    expect(turned.vegas_spread).toBe(-as.vegas_spread!);
+    expect(turned.edge).toBe(-as.edge!);
+    expect(turned.home_score).toBe(as.away_score);
+    expect(turned.away_score).toBe(as.home_score);
+    expect(turned.home_win_prob + as.home_win_prob).toBeCloseTo(1, 9);
+    expect(turned.total).toBe(as.total);
+    expect(turned.edge_flag).toBe(as.edge_flag);
+    // The model liked the feed's home team; that team is the stored AWAY.
+    expect(modelSideOf({ edge: as.edge, edgeFlag: as.edge_flag })).toBe("home");
+    expect(modelSideOf({ edge: turned.edge, edgeFlag: turned.edge_flag })).toBe("away");
+  });
+
+  it("turns the line with it", () => {
+    const now = "2026-11-11T12:00:00.000Z";
+    const as = feedSnapshot(rec, now)!;
+    const turned = feedSnapshot(transposeFeedRecord(rec), now)!;
+    expect(as.spread).not.toBeNull();
+    expect(turned.spread).toBe(-as.spread!);
+    expect(turned.spread_open).toBe(-as.spread_open!);
+    expect(turned.total).toBe(as.total);
+  });
+
+  it("leaves a self-contradicting line distrusted — turning it cannot launder it", () => {
+    // The Saint Joseph's record: sign says home, `favorite` says the away team.
+    const bad = fx.HOME_FAV_BEST_BET;
+    expect(trustedMarket(bad, bad.market)?.spread_home).toBeNull();
+    const turned = transposeFeedRecord(bad);
+    expect(trustedMarket(turned, turned.market)?.spread_home).toBeNull();
+    expect(turned.market!.total).toBe(bad.market!.total);
+  });
+
+  it("is its own inverse and never makes a pick'em −0", () => {
+    expect(transposeFeedRecord(transposeFeedRecord(rec))).toEqual(rec);
+    const pk = transposeFeedRecord({ ...rec, market: { ...rec.market!, spread_home: 0 } });
+    expect(Object.is(pk.market!.spread_home, -0)).toBe(false);
   });
 });

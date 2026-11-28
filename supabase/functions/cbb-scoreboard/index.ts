@@ -21,8 +21,16 @@
 // in this function, and `launch_cbb_grade_if_needed` (0086) dispatches the
 // grader when a finished game is carrying an open bet.
 //
+// HOME AND AWAY ARE THE STORED GAME'S, NOT ESPN'S (CBB-23). ESPN re-designates
+// the two on neutral floors, sometimes between the morning sync and tip. Bets,
+// lines and predictions are written against the stored designation, so when
+// this board names the teams the other way round the score, line score, run
+// and win probability are turned round before the diff — never written as
+// stated. Written as stated, a final here graded seven bets against the wrong
+// team (owner report, 2026-11-28).
+//
 // The logic below mirrors src/lib/espn-cbb.ts (parseCbbEvent, isRealCbbPlay)
-// and src/lib/cbb.ts (nextRun). This file is standalone Deno and cannot
+// and src/lib/cbb.ts (nextRun, sidesTransposed, transposeCbbLive). This file is standalone Deno and cannot
 // import from src/, so the rules are duplicated deliberately; the unit tests
 // over there cover the shared logic. Change one, change the other.
 //
@@ -92,6 +100,12 @@ function sameHoops(a: Hoops | null, b: Hoops | null): boolean {
   return arr(a.h ?? [], b.h ?? []) && arr(a.a ?? [], b.a ?? []) && run && a.wp === b.wp;
 }
 
+/* Mirror of cbbTeamId (src/lib/league.ts): a stored basketball team id is
+   ESPN's plus this. */
+const CBB_ID_OFFSET = 200_000;
+
+const other = (side: "home" | "away"): "home" | "away" => (side === "home" ? "away" : "home");
+
 const ESPN =
   "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard";
 
@@ -155,6 +169,9 @@ Deno.serve(async () => {
     wp: number | null;
     play: { text: string | null; type: string | null };
     lastScorer: { side: "home" | "away"; pts: number } | null;
+    /** ESPN's team ids for the sides as THIS board names them. */
+    homeEspn: number;
+    awayEspn: number;
   };
   const seen = new Map<number, Seen>();
   const ingest = (events: any[]) => {
@@ -205,6 +222,8 @@ Deno.serve(async () => {
                 ? { side: "away", pts: scoreValue }
                 : null
             : null,
+        homeEspn: Number(home.team?.id),
+        awayEspn: Number(away.team?.id),
       });
     }
   };
@@ -251,7 +270,9 @@ Deno.serve(async () => {
   for (let i = 0; i < ids.length; i += 100) {
     const { data, error } = await db
       .from("games")
-      .select("id, status, home_points, away_points, current_period, current_clock, last_play, hoops")
+      .select(
+        "id, status, home_team_id, away_team_id, home_points, away_points, current_period, current_clock, last_play, hoops",
+      )
       .in("id", ids.slice(i, i + 100))
       .eq("sport", "cbb");
     // Our own database refusing a read is a fault on this side, not upstream.
@@ -261,8 +282,33 @@ Deno.serve(async () => {
 
   const lines: string[] = [];
   let updated = 0;
+  let transposed = 0;
   for (const row of stored) {
-    const s = seen.get(row.id)!;
+    const asStated = seen.get(row.id)!;
+    // Mirror of sidesTransposed: an exact swap of two different teams, and
+    // nothing else. From here down `s` speaks in the stored game's sides.
+    const flipped =
+      row.home_team_id !== row.away_team_id &&
+      row.home_team_id === CBB_ID_OFFSET + asStated.awayEspn &&
+      row.away_team_id === CBB_ID_OFFSET + asStated.homeEspn;
+    if (flipped) transposed++;
+    const s: Seen = flipped
+      ? {
+          ...asStated,
+          patch: {
+            ...asStated.patch,
+            home_points: asStated.patch.away_points,
+            away_points: asStated.patch.home_points,
+          },
+          h: asStated.a,
+          a: asStated.h,
+          // Rounded as transposeCbbLive rounds it, so the diff stays quiet.
+          wp: asStated.wp === null ? null : Math.round((1 - asStated.wp) * 1e6) / 1e6,
+          lastScorer: asStated.lastScorer
+            ? { side: other(asStated.lastScorer.side), pts: asStated.lastScorer.pts }
+            : null,
+        }
+      : asStated;
     // A stored final is final: a stale ESPN "in" must not reopen a game whose
     // bets have already been graded.
     if (row.status === "final" && s.patch.status !== "final") continue;
@@ -311,5 +357,8 @@ Deno.serve(async () => {
       lines.push(`${row.id} ERROR ${error.message}`);
     }
   }
-  return new Response(`updated ${updated}/${stored.length}\n` + lines.join("\n"), { status: 200 });
+  return new Response(
+    `updated ${updated}/${stored.length}${transposed ? ` (${transposed} re-designated)` : ""}\n` + lines.join("\n"),
+    { status: 200 },
+  );
 });

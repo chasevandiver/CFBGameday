@@ -19,6 +19,8 @@ import {
   hoopsRead,
   isValidCbbDay,
   nextRun,
+  sidesTransposed,
+  transposeCbbLive,
   runLabel,
 } from "./cbb";
 import { seasonWeeks, shortWeekLabel, weekLabel } from "./group-weeks";
@@ -308,5 +310,24 @@ describe("a betting group's basketball calendar", () => {
     expect(label).toMatch(/Nov 12/);
     expect(shortWeekLabel({ seasonType: "regular", week: 11 }, "cbb")).toBe(label);
     expect(weekLabel({ seasonType: "regular", week: 11 }, "cfb")).toBe("Week 11");
+  });
+});
+
+describe("sidesTransposed / transposeCbbLive (CBB-23)", () => {
+  it("is true only for an exact swap of two different teams", () => {
+    expect(sidesTransposed({ home: 1, away: 2 }, { home: 2, away: 1 })).toBe(true);
+    expect(sidesTransposed({ home: 1, away: 2 }, { home: 1, away: 2 })).toBe(false);
+    expect(sidesTransposed({ home: 1, away: 2 }, { home: 2, away: 3 })).toBe(false);
+    expect(sidesTransposed({ home: 1, away: 1 }, { home: 1, away: 1 })).toBe(false);
+    expect(sidesTransposed({ home: null, away: 2 }, { home: 2, away: null })).toBe(false);
+    expect(sidesTransposed(undefined, { home: 2, away: 1 })).toBe(false);
+  });
+
+  it("turns the whole live block round, and twice is where it started", () => {
+    const live = { h: [30, 12], a: [39, 8], run: { side: "home" as const, pts: 9 }, wp: 0.63 };
+    const turned = transposeCbbLive(live);
+    expect(turned).toEqual({ h: [39, 8], a: [30, 12], run: { side: "away", pts: 9 }, wp: 0.37 });
+    expect(transposeCbbLive(turned)).toEqual(live);
+    expect(transposeCbbLive({ h: [], a: [], run: null, wp: null })).toEqual({ h: [], a: [], run: null, wp: null });
   });
 });

@@ -3187,6 +3187,39 @@ are open.
       If the owner bets the evening number, that is the number the record
       should answer for, and the feed would need a second, separately
       labelled record for it. Owner decision.
+- [x] **CBB-23 — a game keeps the home and away it was stored with.** Owner
+      report, 2026-11-28: "in my ledger I had Princeton +2.5 but on the Home
+      Screen it says St Thomas +2.5." ESPN listed that neutral-floor game as
+      Princeton at St. Thomas the night before and St. Thomas at Princeton by
+      tip. `cbb-sync-games` overwrote the teams, the bet (`side = 'away'`)
+      stayed put, and every surface that builds its label from `side` named
+      the other team; the ledger prints the typed description and was right.
+      The live writer had the same hole from the other end, writing ESPN's
+      "home" score into the stored home column whoever that was. **Measured in
+      production the same day:** 12 of 113 basketball bets sit on a game whose
+      teams are stored the other way round from the matchup in the bet's own
+      description, all neutral site, all one bettor, no pick'em picks; 7 of the
+      12 graded against the wrong team (4 losses stored as wins, 3 wins stored
+      as losses, net +1.91u overstated), each checked against ESPN's final.
+      Fixed by freezing the designation: `sidesTransposed` detects an exact
+      swap and the sync (`keepStoredSides`), the edge function, the feed
+      importer (`transposeFeedRecord`) and the box-score route all turn the
+      incoming payload round instead of the stored row. Full suite 2,426
+      passing. **Not run against the production database.**
+- [ ] **CBB-23a — redeploy `cbb-scoreboard`.** The function's source is fixed
+      on the branch; the deployed copy is not, and until it is a final can
+      still be written the wrong way round between syncs. Owner go-ahead.
+- [ ] **CBB-23b — repair the 12 bets.** Each needs `side` exchanged and
+      `line_taken` negated to face the game as it is now stored; 7 need
+      `result` and `payout_units` corrected (ids 836, 849, 853, 856, 858, 866,
+      876). A write to graded production rows, so it waits for the owner.
+- [ ] **CBB-23c — lines and predictions stored before a swap.** On the same
+      games `line_snapshots` and `predictions` hold rows from both
+      designations (401921707 reads +9.5, +8.5, then −9.5), so `closing_line`
+      and `clv` on those bets are unreliable — bet 834 shows a CLV of +18.
+      Both tables are append-only; nothing rewrites them. Recorded, not
+      started: needs a decision on whether CLV for the affected games is
+      recomputed or nulled.
 - [x] **CBB-15 — a basketball model-record page.** Shipped as CBB-16
       (`/model/cbb`). The worry recorded here was wrong on one point:
       `/model/stats` lists CFB seasons only (`.eq("sport", "cfb")`), so it
@@ -3258,8 +3291,9 @@ name, restarted from `main`.
 - Runs are derived from 30-second score deltas, not play-by-play. Two-sided
   scoring inside one tick clears the run unless ESPN's last play was a made
   basket. A run can be missed; it is not invented.
-- ESPN re-designates home and away on some neutral-site games. A bet stored
-  as `side = 'home'` would follow the swap. Rare, and not handled.
+- ~~ESPN re-designates home and away on some neutral-site games. A bet stored
+  as `side = 'home'` would follow the swap. Rare, and not handled.~~ Not rare:
+  12 of the first 113 basketball bets. Handled as CBB-23.
 - `seasonIdsForYear(year)` pairs CBB with the football seasons of the year it
   STARTS. Do not roll `CFB_SEASON` forward before the basketball title game
   in April, or the ledger and the betting sheet stop reading the season

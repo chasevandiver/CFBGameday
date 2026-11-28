@@ -234,6 +234,60 @@ shipping it.
 
 ## Log
 
+### Nov 28 — CBB-23: a basketball game keeps the home and away it was stored with
+
+Owner report: a Princeton +2.5 ticket read "St Thomas +2.5" on the Home screen
+while the ledger had it right. ESPN re-designates home and away on neutral
+floors, the game sync overwrote the stored teams, and a bet is stored as a
+side of the game, not as a team. The ledger was right only because it prints
+the description the bettor typed.
+
+This was on the residuals list as "rare, and not handled". It is not rare in
+November, when the schedule is tournaments on neutral floors:
+
+| | |
+| --- | --- |
+| Basketball bets in production | 113, one bettor |
+| On a game since re-designated | 12 (all neutral site) |
+| Graded against the wrong team | 7 — ids 836, 849, 853, 856, 858, 866, 876 |
+| Stored win, really a loss | 4 |
+| Stored loss, really a win | 3 |
+| Record overstated by | 1.91u at −110 |
+| Pick'em picks affected | 0 (none on basketball yet) |
+
+Detection was the bet's own description, which carries the matchup as it stood
+when the bet was written ("Princeton +2.5 (PRIN @ STMN)"), against the stored
+game. Each of the 7 was checked against ESPN's final score.
+
+**The fix is to freeze the designation, not to chase it.** A bet's `side`, its
+home-perspective `line_taken`, every line snapshot and every prediction are
+written against the stored game. Flipping all of those whenever ESPN changes
+its mind is five tables, two of them append-only. So the stored teams stand
+from the moment the row exists and each writer turns its payload round:
+
+- `sidesTransposed` / `transposeCbbLive` (`src/lib/cbb.ts`) — an exact swap of
+  two different teams, and nothing looser. A changed opponent is a different
+  game and is stored as stated.
+- `keepStoredSides` in `cbb-sync-games` — teams kept, score and line score
+  carried across.
+- `cbb-scoreboard` (edge function) — score, line score, run and win
+  probability turned before the diff. This one mattered most: a final written
+  here dispatches the grader.
+- `feedIsTransposed` / `transposeFeedRecord` in `cbb-sync-feed` — the model's
+  spread, the market's spread, both projected scores and the win probability.
+  Matched on abbreviation, the one name the feed and this database share.
+- `parseHoopsBox(body, storedHomeEspnId)` — the game page's two boxes.
+
+**What this does not do.** It repairs nothing already stored: the 12 bets
+(CBB-23b), and the snapshots and predictions written under the earlier
+designation on those games (CBB-23c), are open in STATUS. The edge function is
+fixed in source and not redeployed (CBB-23a). A true venue change between two
+non-neutral sites would now keep its first designation; the bet stays right
+and the "@" would be wrong.
+
+**Not verified:** no run against the production database, and no live game has
+been through the new edge function. 2,426 tests pass.
+
 ### Nov 19 — JARVIS-1: a door for the owner's home assistant
 
 Owner: "I don't want the picks for bets logged in Jarvis, I want them in my

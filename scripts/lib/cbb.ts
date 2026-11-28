@@ -9,7 +9,7 @@
 import { cbbDayIndex, isValidCbbDay } from "../../src/lib/cbb";
 import type { CbbGame, CbbTeam } from "../../src/lib/espn-cbb";
 import { cbbSeasonId, cbbTeamId, cbbVenueId } from "../../src/lib/league";
-import type { CbbLive } from "../../src/lib/cbb";
+import { sidesTransposed, transposeCbbLive, type CbbLive } from "../../src/lib/cbb";
 import { envNum } from "./env-num";
 
 /**
@@ -160,6 +160,40 @@ export function cbbGameRow(g: CbbGame, seasonId: number, startYear: number, boar
     ...(hoops ? { hoops } : {}),
     ...(g.tv !== null ? { tv: g.tv } : {}),
     ...(g.note !== null ? { notes: g.note } : {}),
+  };
+}
+
+/**
+ * A board row turned to face the way the stored game does (CBB-23).
+ *
+ * When ESPN has swapped home and away since the row was first stored, the
+ * stored teams stand and the incoming score, line score and all move across
+ * with them — see `sidesTransposed` for why. Anything else passes through.
+ */
+export function keepStoredSides<
+  R extends {
+    home_team_id: number;
+    away_team_id: number;
+    home_points: number | null;
+    away_points: number | null;
+    hoops?: CbbLive;
+  },
+>(row: R, stored: { home_team_id: number | null; away_team_id: number | null } | undefined): R {
+  if (
+    !sidesTransposed(
+      stored ? { home: stored.home_team_id, away: stored.away_team_id } : null,
+      { home: row.home_team_id, away: row.away_team_id },
+    )
+  ) {
+    return row;
+  }
+  return {
+    ...row,
+    home_team_id: row.away_team_id,
+    away_team_id: row.home_team_id,
+    home_points: row.away_points,
+    away_points: row.home_points,
+    ...(row.hoops ? { hoops: transposeCbbLive(row.hoops) } : {}),
   };
 }
 

@@ -380,8 +380,13 @@ const num = (s: string | null | undefined): number | null => {
  * sends the teams with empty statistics, and a box of dashes is not worth a
  * section. Fouls by half come from counting foul plays, checked against the
  * box score's own total on the capture this was written from (USC 7, Cal 9).
+ *
+ * `storedHomeEspnId` is ESPN's id for the team the STORED game calls home.
+ * ESPN re-designates home and away on neutral floors and the stored
+ * designation is the one the page is drawn in (CBB-23), so when it names
+ * ESPN's away team the two boxes are returned the other way round.
  */
-export function parseHoopsBox(body: unknown): HoopsBox | null {
+export function parseHoopsBox(body: unknown, storedHomeEspnId?: number | null): HoopsBox | null {
   const s = body as SummaryWire | null;
   const comp = s?.header?.competitions?.[0];
   const homeId = comp?.competitors?.find((c) => c.homeAway === "home")?.team?.id ?? null;
@@ -448,8 +453,9 @@ export function parseHoopsBox(body: unknown): HoopsBox | null {
     };
   };
 
-  const home = teamBox(homeId);
-  const away = teamBox(awayId);
+  const swap = storedHomeEspnId != null && homeId !== awayId && String(storedHomeEspnId) === awayId;
+  const home = teamBox(swap ? awayId : homeId);
+  const away = teamBox(swap ? homeId : awayId);
   if (!home || !away) return null;
   const leadStat = s?.boxscore?.teams?.[0]?.statistics?.find((x) => x.name === "leadChanges");
   const period = comp?.status?.period ?? null;

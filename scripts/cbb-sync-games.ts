@@ -27,6 +27,7 @@ import {
   cbbTeamRow,
   cbbVenueRow,
   dateRange,
+  keepStoredSides,
   shiftDate,
   type CbbTeamRow,
   type CbbVenueRow,
@@ -123,16 +124,39 @@ async function run(
   // A game listed on two boards (ESPN moves a postponed game without always
   // clearing the old slot) is stored once, on the later board.
   const byId = new Map(rows.map((r) => [r.id, r]));
-  const unique = [...byId.values()];
+  let unique = [...byId.values()];
 
-  // The global-event-id assumption, made loud (scripts/lib/cbb.ts).
+  // One read of what is stored, for two checks: the global-event-id
+  // assumption, made loud (scripts/lib/cbb.ts), and which team each stored
+  // game calls home (CBB-23).
+  let transposed = 0;
   if (db) {
     const ids = unique.map((r) => r.id);
+    const storedSides = new Map<number, { home_team_id: number | null; away_team_id: number | null }>();
     for (const batch of chunk(ids, 500)) {
-      const { data, error } = await db.from("games").select("id, sport").in("id", batch);
+      const { data, error } = await db
+        .from("games")
+        .select("id, sport, home_team_id, away_team_id")
+        .in("id", batch);
       if (error) throw new Error(`collision check: ${error.message}`);
-      assertNoForeignCollision((data ?? []) as Array<{ id: number; sport: string }>, new Set(batch));
+      const found = (data ?? []) as Array<{
+        id: number;
+        sport: string;
+        home_team_id: number | null;
+        away_team_id: number | null;
+      }>;
+      assertNoForeignCollision(found, new Set(batch));
+      for (const g of found) storedSides.set(g.id, g);
     }
+    // ESPN re-designates home and away on neutral floors. The stored
+    // designation stands — bets, lines and predictions are written against
+    // it — and the incoming score is turned round to match.
+    unique = unique.map((r) => {
+      const kept = keepStoredSides(r, storedSides.get(r.id));
+      if (kept !== r) transposed++;
+      return kept;
+    });
+    if (transposed > 0) console.log(`  ${transposed} games re-designated by ESPN, stored sides kept`);
   }
 
   // Teams and venues first: games reference both.
@@ -177,6 +201,7 @@ async function run(
     teams: teams.size,
     venues: venues.size,
     ...(revived ? { revived } : {}),
+    ...(transposed ? { transposed } : {}),
   };
 }
 

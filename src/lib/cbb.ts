@@ -251,6 +251,45 @@ export function isCbbLive(v: unknown): v is CbbLive {
   return Array.isArray(o.h) && Array.isArray(o.a);
 }
 
+/* ---- which team is "home" ---------------------------------------------------- */
+
+/**
+ * Whether a source is naming the two teams the other way round from the
+ * stored game (CBB-23).
+ *
+ * ESPN re-designates home and away on neutral floors — a bracket game is
+ * listed one way the night before and the other way by tip. Everything hung
+ * on a game is written in terms of ITS home and away: a bet's `side`, a
+ * home-perspective `line_taken`, a line snapshot, a prediction. So the stored
+ * designation is the one that stands, from the moment the row exists, and
+ * every writer turns an incoming payload round to match it instead of
+ * overwriting the teams. Owner report, 2026-11-28: a Princeton +2.5 ticket
+ * read "St Thomas +2.5" on the Home screen, and seven bets had graded against
+ * the wrong team.
+ *
+ * True only for an exact swap of two different teams. A changed opponent (a
+ * bracket slot filling in) is a different game, not a re-designation, and is
+ * left for the writer to store as stated.
+ */
+export function sidesTransposed<T extends number | string>(
+  stored: { home: T | null; away: T | null } | null | undefined,
+  incoming: { home: T | null; away: T | null },
+): boolean {
+  if (!stored || stored.home === null || stored.away === null) return false;
+  return stored.home !== stored.away && stored.home === incoming.away && stored.away === incoming.home;
+}
+
+/** The live block as the other designation would state it. */
+export function transposeCbbLive(live: CbbLive): CbbLive {
+  return {
+    h: live.a,
+    a: live.h,
+    run: live.run ? { side: live.run.side === "home" ? "away" : "home", pts: live.run.pts } : null,
+    // Rounded: 1 − 0.63 is 0.37 plus float dust, and the writer diffs on it.
+    wp: live.wp === null ? null : Math.round((1 - live.wp) * 1e6) / 1e6,
+  };
+}
+
 /** Halftime score from the stored line score, for first-half bets. */
 export function cbbHalftime(live: CbbLive | null): { home: number; away: number } | null {
   if (!live || live.h.length < 1 || live.a.length < 1) return null;

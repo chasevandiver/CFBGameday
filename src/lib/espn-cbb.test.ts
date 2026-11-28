@@ -156,6 +156,25 @@ describe("parseHoopsBox", () => {
     expect(box.away.players[0].fg).toMatch(/^\d+-\d+$/);
   });
 
+  it("returns the boxes in the stored game's sides when ESPN has swapped them (CBB-23)", () => {
+    const competitors = (
+      summary as unknown as {
+        header: { competitions: Array<{ competitors: Array<{ homeAway: string; team: { id: string } }> }> };
+      }
+    ).header.competitions[0].competitors;
+    const espnHome = Number(competitors.find((c) => c.homeAway === "home")!.team.id);
+    const espnAway = Number(competitors.find((c) => c.homeAway === "away")!.team.id);
+    // Stored home is ESPN's home: as stated.
+    expect(parseHoopsBox(summary, espnHome)).toEqual(box);
+    // Stored home is ESPN's away: the two boxes change places, nothing else.
+    const turned = parseHoopsBox(summary, espnAway)!;
+    expect(turned.home).toEqual(box.away);
+    expect(turned.away).toEqual(box.home);
+    expect(turned.period).toBe(box.period);
+    // A team that is in neither slot is no evidence of a swap.
+    expect(parseHoopsBox(summary, 999_999)).toEqual(box);
+  });
+
   it("returns null when there is no box yet", () => {
     expect(parseHoopsBox(null)).toBeNull();
     expect(parseHoopsBox({ header: { competitions: [{ competitors: [] }] } })).toBeNull();
