@@ -234,6 +234,38 @@ shipping it.
 
 ## Log
 
+### Dec 15 — WIDGET-1: a keyless feed of the owner's bets, for his phone's widget
+
+Owner: the games he has bet on, on his iPhone's Lock Screen and Home Screen.
+The widget is a Claude-app widget, built outside this repo; what it needed
+from here was somewhere to read.
+
+- **`GET /api/widget`**: the games he has a live ledger bet on — playing now,
+  kicking off inside a week, or final inside a day — with the score, the
+  clock, the line held and whether it is covering.
+- **No key, by decision.** A widget cannot sign in and is not allowed to
+  carry a secret in its address, so the TV overlay's `?k=` was not available.
+  Offered three ways to get the bets across, the owner chose this one.
+- **So it says little.** No units, odds, payouts, record, book or name; no
+  picks; no futures. `lib/widget-feed.ts` rebuilds each ticket field by field
+  rather than passing `tickerTickets`' through, because that one carries
+  units.
+- **Off until told.** Without `WIDGET_FEED_USER_ID` the route is a 404 and
+  reads nothing.
+- Edge-cached for 15 seconds: the answer is the same for everyone, and a
+  keyless address should reach a cache before it reaches Postgres.
+
+What was checked: lint, typecheck, the full suite (2,429 tests, 15 of them new: what
+the payload leaves out, the window, whose rows reach it, the 404, a failed
+read as a 503 rather than an empty card). What was not: anything against the
+production project (WIDGET-R1).
+
+Rejected: putting the calendar key in the widget's address. It works today
+for the TV, and it is a credential — one that also opens the calendar feed —
+sitting in a file on a phone, which the widget's own rules refuse. Rejected:
+an hourly copy by a scheduled task. Nothing becomes public, and a bet placed
+ten minutes before tip-off shows up after the half.
+
 ### Nov 19 — JARVIS-1: a door for the owner's home assistant
 
 Owner: "I don't want the picks for bets logged in Jarvis, I want them in my

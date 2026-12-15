@@ -3305,6 +3305,43 @@ let in, he chose an endpoint here over a saved sign-in on the Jarvis box.
 - Residual, recorded: a bet logged through the door after kickoff carries the
   time it was logged, as from the form (0083, §6).
 
+### 2.9 The widget feed, 2026-12-15
+
+Owner: the games he has bet on, on his iPhone's Lock Screen and Home Screen. A
+widget there can fetch a URL and nothing else: no session, and no secret in
+the address, which rules out the calendar key the Fire TV overlay carries.
+Asked how it should get his bets, he chose a keyless feed here over an hourly
+copy made by a scheduled task or a connector that only loads on a tap.
+
+- [x] **WIDGET-1 — a keyless feed of the owner's bets.** `GET /api/widget`.
+      Each game he has an unvoided ledger bet on that is live, kicks off
+      inside seven days, or went final inside a day: teams, score, the clock
+      in the sport's own words, and per ticket the line held and
+      covering / losing / push / on. The verdict is `tickerTickets`', so the
+      phone cannot disagree with the television. **It is public by design, and
+      built to be worth little to a stranger:** no units, odds, payouts,
+      record, book, name or user id, no pick'em picks, no futures — the
+      payload type has no field for any of them, and a test holds a bet row
+      carrying all of them up against the output. With `WIDGET_FEED_USER_ID`
+      unset the route answers 404 and reads nothing. Read on the service
+      client, the posture of `/api/calendar/[token]`; the bets query filters
+      on the configured user id. The answer is the same for every caller, so
+      it is edge-cached for 15 seconds. No migration. 2,429 tests pass, 15 of them new.
+- [ ] **WIDGET-R1 — turn it on, then place the widget.** Owner-run. Set
+      `WIDGET_FEED_USER_ID` (the owner's `profiles.id`) in Vercel and
+      redeploy. **Nothing here has run against the production project.**
+      Until `/api/widget` answers 200 the iPhone refuses to install the
+      widget at all — it tries each address once at install, and a 404 fails
+      the lot — so the order is: merge, set the variable, confirm the address
+      answers JSON in a browser, then add the widget.
+- Residual, recorded: the address is guessable and has no key, on purpose.
+  What it discloses is which games one person is on and how each is going.
+  To take it back, unset the variable; the route is a 404 again on the next
+  deploy.
+- Residual, recorded: the newest 200 unvoided bets are read to find the ones
+  on games in the window. A bet placed more than 200 bets before its game
+  kicks off would not show.
+
 ---
 
 ## 3. Decisions owed by the owner
